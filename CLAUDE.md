@@ -4,7 +4,7 @@
 A public single-page portal that onboards Tier 1 suppliers into The Corporate's ESRS-aligned sustainability assessment through a mandatory Supplier Gate, then a guided or upload-based questionnaire. Tier 1 supplier contacts use it directly from a link sent by The Corporate's procurement or EHS team.
 Tier: 2 — public tool, no login, every gate visit and completed questionnaire now persists to Supabase (D3+A1)
 Spec version governed: v3.0 — the version of docs/product-spec.md these rules were derived from.
-Position: Standalone — Supabase project "The Corporate Live Build" is currently used only by this tool; it may be shared with The Corporate's GHG emissions dashboard later, but that hasn't happened yet.
+Position: Shared — Supabase project "The Corporate Live Build" is shared with the week-3 build (`supplier-portal-week3`). This week-4 tool uses its own `w4_`-prefixed tables (`w4_suppliers`, `w4_submissions`); week 3 keeps the unprefixed `suppliers`/`submissions`. The two builds never touch each other's tables.
 
 ## Session Protocol
 At the start of every session:
@@ -44,9 +44,9 @@ VITE_SUPABASE_ANON_KEY — Supabase: Project Settings → API → anon/public ke
 Key storage follows function placement: this project has no server functions, so both variables are read only by the frontend at build time via Netlify env vars. No value ever appears in code or in any file committed to GitHub. Confirm both exist in Netlify before the first deploy.
 
 ## Supabase
-Project: "The Corporate Live Build" (`qdqvpctmotquybvtzwzs`) — already exists, currently empty. Plan: Pro — always on (assumed already active; confirm with the builder if it ever needs upgrading).
-docs/supabase-setup.md does not exist yet — this is the first tool to document this project's schema. Confirm via MCP that the project is still empty before creating anything, then write docs/supabase-setup.md documenting the two tables below; it becomes the schema source of truth from that point on, read first every later session and updated at every save point that touches the database. If this project is later shared with another tool (e.g. the GHG dashboard), that tool's own CLAUDE.md documents the resulting stack — not a concern here.
-Tables to create: suppliers (id uuid PK, company_name, contact_name, contact_email, has_ecovadis boolean, created_at); submissions (id uuid PK, supplier_id FK → suppliers.id, door_used, answers jsonb, submitted_at).
+Project: "The Corporate Live Build" (`qdqvpctmotquybvtzwzs`) — already exists, shared with the week-3 build. Plan: Pro — always on (assumed already active; confirm with the builder if it ever needs upgrading).
+docs/supabase-setup.md is the schema source of truth — read first every session that touches the database and updated at every save point that touches it. This build's tables are `w4_`-prefixed and live alongside week 3's unprefixed tables in the same project. Never modify week 3's `suppliers`/`submissions` tables from this build.
+Tables (this build): w4_suppliers (id uuid PK, company_name, contact_name, contact_email, has_ecovadis boolean, created_at); w4_submissions (id uuid PK, supplier_id FK → w4_suppliers.id, door_used, answers jsonb, submitted_at).
 RLS — build these, never skip: both tables anon insert-only, no select/update/delete for the anon role.
 
 ## Hard Rules

@@ -4,20 +4,22 @@
 > anything. Update it at every save point. Replace content — do not append.
 > History lives in git.
 
-**Session:** 2 — v3.0 build (Supplier Gate + Supabase persistence)
-**Last updated:** 13 July 2026
+**Session:** 3 — week-4 fork (own `w4_` tables in the shared Supabase project)
+**Last updated:** 20 July 2026
 **Live URL:** none yet [Rule: fill in after the first successful deploy]
 
 ## Current state
-The v3.0 build is complete and verified locally. On top of the v2.0 two-door flow,
-this session added the mandatory **Supplier Gate**, **Supabase persistence** (Tier 2,
-D3+A1), and the **GDPR consent** step.
+Forked from the week-3 build into `supplier-portal-week4`. This build shares the same
+Supabase project as week 3 but uses its own `w4_`-prefixed tables so the two weeks
+coexist without collision. Login/auth is **not** built yet — planned as a later step
+(will need its own spec + governance pass before building). The v3.0 flow otherwise
+matches week 3.
 
-- **Database (live, `qdqvpctmotquybvtzwzs`):** `suppliers` and `submissions` tables
-  created via MCP with **anon insert-only** RLS. Verified by simulating the `anon`
-  role: insert into both tables succeeds; select/update/delete are denied. Both
-  tables are currently empty. `docs/supabase-setup.md` created as the schema source
-  of truth.
+- **Database (live, `qdqvpctmotquybvtzwzs`, shared with week 3):** `w4_suppliers` and
+  `w4_submissions` tables created via MCP with **anon insert-only** RLS (mirror of the
+  week-3 schema). Week 3's `suppliers`/`submissions` tables left untouched.
+  `src/lib/supabase.js` now inserts into the `w4_` tables. `docs/supabase-setup.md`
+  updated as the schema source of truth for this build.
 - **Frontend:** new `SupplierGate` view (company/contact/email, EcoVadis Yes/No,
   GDPR consent checkbox + exact data statement, inline validation, insert-on-Continue
   with retry on failure) and `EcovadisAck` view. Landing's two-button qualification

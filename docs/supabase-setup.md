@@ -1,8 +1,14 @@
-# Supabase Setup — The Corporate Live Build
+# Supabase Setup — The Corporate Live Build (week-4 tables)
 
-**Schema source of truth for the Supplier Sustainability Portal 2026.**
+**Schema source of truth for the week-4 Supplier Sustainability Portal 2026.**
 Read this first at the start of any session that touches the database, and update
 it in the same save point as any table, policy, or config change.
+
+> **Shared project.** This project is shared with the week-3 build
+> (`supplier-portal-week3`). Week 3 owns the unprefixed `public.suppliers` and
+> `public.submissions` tables; this week-4 build owns the `w4_`-prefixed tables
+> documented below. The two builds never read or write each other's tables. Do not
+> modify week 3's tables from this repo.
 
 - **Project name:** The Corporate Live Build
 - **Project ID / ref:** `qdqvpctmotquybvtzwzs`
@@ -16,39 +22,28 @@ it in the same save point as any table, policy, or config change.
 
 ---
 
-## State found before this build (v3.0, session 2)
+## State found before this build (week-4)
 
-Product-spec v3.0 (Sections 4 and 16) assumed this project already shared a schema
-with The Corporate's GHG emissions dashboard, and instructed this build to inspect
-those pre-existing tables before adding its own. **That assumption did not hold.**
-Inspection via the Supabase MCP found:
+This build was created by duplicating the week-3 tool into a new repo/site that
+shares the same Supabase project. Inspection via the Supabase MCP before adding the
+week-4 tables found:
 
-- **No application tables in any user schema.** `public` was empty; the only base
-  tables anywhere were Supabase's own system schemas (`auth`, `storage`). No GHG
-  emissions dashboard tables exist in this project.
-- **One pre-existing object in `public`:** an event-trigger function,
-  `public.rls_auto_enable()`, wired to the event trigger `ensure_rls` on
-  `ddl_command_end`. It automatically runs `ALTER TABLE ... ENABLE ROW LEVEL
-  SECURITY` on any new table created in the `public` schema — an org-level
-  guardrail so no table can be created without RLS.
+- **Week 3's application tables present:** `public.suppliers` and
+  `public.submissions`, both with RLS enabled and live data. These belong to the
+  week-3 build and are **left untouched** by this build.
+- **The org-level RLS guardrail:** the event-trigger function
+  `public.rls_auto_enable()` (wired to `ensure_rls` on `ddl_command_end`)
+  automatically enables RLS on any new `public` table. The week-4 tables below were
+  also created with RLS enabled explicitly, so they do not depend on the guardrail.
 
-This matches the note carried in PROGRESS.md and CLAUDE.md from the v2.0 build: the
-project is, in reality, still empty and not yet shared with any other tool. The
-spec text should be corrected on its next revision. **Nothing pre-existing was
-modified or removed** (acceptance criterion 16): `rls_auto_enable()` and its event
-trigger were left exactly as found. The two tables below were created explicitly
-with RLS enabled, so they do not depend on the guardrail — but the guardrail would
-have enabled RLS on them regardless.
-
-If this project is later genuinely shared with the GHG emissions dashboard (or any
-other tool), that tool's own tables should be added to the inventory below as found,
-not re-derived.
+The week-4 tables are `w4_`-prefixed to sit alongside week 3's tables in the same
+project without collision. **Nothing pre-existing was modified or removed.**
 
 ---
 
 ## Tables created by this build
 
-### `public.suppliers`
+### `public.w4_suppliers`
 
 One row per Supplier Gate visit — created the moment someone completes the Gate,
 regardless of which path they then take. A fresh row is created on every visit; no
@@ -63,7 +58,7 @@ matching or de-duplication against prior visits by the same company.
 | `has_ecovadis` | `boolean` | Not null. `true` = routed to EcoVadis, `false` = proceeded to the doors. |
 | `created_at` | `timestamptz` | Not null, default `now()`. |
 
-### `public.submissions`
+### `public.w4_submissions`
 
 One row per completed questionnaire. Created only if the supplier finishes Door 1 or
 Door 2 — never for the EcoVadis path.
@@ -71,17 +66,17 @@ Door 2 — never for the EcoVadis path.
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | `uuid` | Primary key, default `gen_random_uuid()`. |
-| `supplier_id` | `uuid` | Not null. FK → `suppliers.id`, `ON DELETE CASCADE`. |
+| `supplier_id` | `uuid` | Not null. FK → `w4_suppliers.id`, `ON DELETE CASCADE`. |
 | `door_used` | `text` | Not null. `CHECK (door_used in ('door_1_guided','door_2_upload'))`. |
 | `answers` | `jsonb` | Not null. The parsed/entered S1–S7 answers. |
 | `submitted_at` | `timestamptz` | Not null, default `now()`. |
 
-Index: `submissions_supplier_id_idx` on `(supplier_id)`.
+Index: `w4_submissions_supplier_id_idx` on `(supplier_id)`.
 
-**Reading engagement status (no status column):** join `suppliers` to `submissions`.
+**Reading engagement status (no status column):** join `w4_suppliers` to `w4_submissions`.
 `has_ecovadis = true` → that visit went to EcoVadis, nothing further expected.
-`has_ecovadis = false` with no `submissions` row → Gate completed, questionnaire not
-finished. `has_ecovadis = false` with a `submissions` row → complete.
+`has_ecovadis = false` with no `w4_submissions` row → Gate completed, questionnaire not
+finished. `has_ecovadis = false` with a `w4_submissions` row → complete.
 
 ---
 
@@ -98,8 +93,8 @@ at two levels:
 
 | Table | Policy | Command | Roles | Check |
 |-------|--------|---------|-------|-------|
-| `suppliers` | `anon insert suppliers` | INSERT | anon, authenticated | `true` |
-| `submissions` | `anon insert submissions` | INSERT | anon, authenticated | `true` |
+| `w4_suppliers` | `anon insert w4_suppliers` | INSERT | anon, authenticated | `true` |
+| `w4_submissions` | `anon insert w4_submissions` | INSERT | anon, authenticated | `true` |
 
 **Verified** (session 2) by simulating the `anon` role in a rolled-back transaction:
 insert into both tables succeeded; `select`, `update`, and `delete` each returned
@@ -125,11 +120,11 @@ DDL event-trigger context). It was not created by this build and is left untouch
 Because the anon role cannot `SELECT`, the app never reads a row back. Instead the
 browser **generates the supplier `id` client-side** (`crypto.randomUUID()`) and
 sends it in the Gate insert, then carries that same id through Door Selection into
-whichever door is used, so the `submissions` insert links via `supplier_id` — with
+whichever door is used, so the `w4_submissions` insert links via `supplier_id` — with
 no SELECT needed anywhere.
 
-- Gate → `insert into suppliers { id, company_name, contact_name, contact_email, has_ecovadis }`
-- Door completion → `insert into submissions { supplier_id: <that id>, door_used, answers }`
+- Gate → `insert into w4_suppliers { id, company_name, contact_name, contact_email, has_ecovadis }`
+- Door completion → `insert into w4_submissions { supplier_id: <that id>, door_used, answers }`
 
 Inserts use the Supabase JS client **without** `.select()`, so no read-back is
 attempted. The Confirmation view is built entirely from browser state and never
@@ -160,11 +155,12 @@ questionnaire inserts fail with an inline retry message and no row is written.
 
 | Name | What it did |
 |------|-------------|
-| `create_suppliers_and_submissions_insert_only` | Created `suppliers` and `submissions`, the FK + check constraint + index, revoked all and granted insert-only to anon/authenticated, enabled RLS, and added the two INSERT policies. |
+| `create_suppliers_and_submissions_insert_only` | (week-3 build) Created `suppliers` and `submissions`, the FK + check constraint + index, revoked all and granted insert-only to anon/authenticated, enabled RLS, and added the two INSERT policies. |
+| `create_w4_suppliers_and_submissions_insert_only` | (this build) Created `w4_suppliers` and `w4_submissions`, the FK + check constraint + index, revoked all and granted insert-only to anon/authenticated, enabled RLS, and added the two INSERT policies. Week 3's tables untouched. |
 
 ## Manual deletion (GDPR)
 
 Deletion requests go to info@thecorporate.com and are handled by The Corporate's team
 directly in the Supabase dashboard: locate the record by company name and/or contact
-email, delete the `suppliers` row — the linked `submissions` row is removed via
+email, delete the `w4_suppliers` row — the linked `w4_submissions` row is removed via
 `ON DELETE CASCADE`. No in-app deletion flow exists.

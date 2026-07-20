@@ -1,7 +1,7 @@
 // Supabase client — the only network egress in this tool.
 //
 // Tier 2, A1: no login. The browser uses the public anon key, which RLS restricts
-// to INSERT-only on `suppliers` and `submissions` (see docs/supabase-setup.md).
+// to INSERT-only on `w4_suppliers` and `w4_submissions` (see docs/supabase-setup.md).
 // Both values come from Netlify build-time env vars — never hardcoded, never
 // committed. See .env.example.
 //
@@ -43,7 +43,7 @@ export async function insertSupplier({ id, companyName, contactName, contactEmai
   if (!supabaseReady) {
     return { error: new Error('Supabase is not configured for this deployment.') }
   }
-  const { error } = await supabase.from('suppliers').insert({
+  const { error } = await supabase.from('w4_suppliers').insert({
     id,
     company_name: companyName,
     contact_name: contactName,
@@ -60,7 +60,7 @@ export async function insertSubmission({ supplierId, door, answers }) {
     return { error: new Error('Supabase is not configured for this deployment.') }
   }
   const doorUsed = door === 'door1' ? 'door_1_guided' : 'door_2_upload'
-  const { error } = await supabase.from('submissions').insert({
+  const { error } = await supabase.from('w4_submissions').insert({
     supplier_id: supplierId,
     door_used: doorUsed,
     answers,
