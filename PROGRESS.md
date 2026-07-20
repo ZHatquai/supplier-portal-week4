@@ -4,113 +4,109 @@
 > anything. Update it at every save point. Replace content — do not append.
 > History lives in git.
 
-**Session:** 3 — week-4 fork (own `w4_` tables in the shared Supabase project)
+**Session:** 4 — v3.1 magic-link email verification (Tier 3, D3+A2)
 **Last updated:** 20 July 2026
 **Live URL:** none yet [Rule: fill in after the first successful deploy]
 
 ## Current state
-Forked from the week-3 build into `supplier-portal-week4`. This build shares the same
-Supabase project as week 3 but uses its own `w4_`-prefixed tables so the two weeks
-coexist without collision. Login/auth is **not** built yet — planned as a later step
-(will need its own spec + governance pass before building). The v3.0 flow otherwise
-matches week 3.
+v3.1 built: a one-time magic-link email verification now sits between the Landing CTA
+and the Supplier Gate. Access model A1 → A2, tier 2 → 3. The tool still writes only to
+the `w4_`-prefixed tables in the shared "The Corporate Live Build" project; week 3's
+unprefixed tables are untouched.
 
-- **Database (live, `qdqvpctmotquybvtzwzs`, shared with week 3):** `w4_suppliers` and
-  `w4_submissions` tables created via MCP with **anon insert-only** RLS (mirror of the
-  week-3 schema). Week 3's `suppliers`/`submissions` tables left untouched.
-  `src/lib/supabase.js` now inserts into the `w4_` tables. `docs/supabase-setup.md`
-  updated as the schema source of truth for this build.
-- **Frontend:** new `SupplierGate` view (company/contact/email, EcoVadis Yes/No,
-  GDPR consent checkbox + exact data statement, inline validation, insert-on-Continue
-  with retry on failure) and `EcovadisAck` view. Landing's two-button qualification
-  tree replaced by a single "Begin Your Submission" CTA into the Gate. `src/lib/
-  supabase.js` is the only network egress. The supplier `id` is generated in the
-  browser and carried through Door Selection into whichever door is used, so the
-  `submissions` insert links via `supplier_id` with **no read-back** anywhere.
-- **Verification:** `npm run build` passes. A 25-check Playwright walkthrough passes
-  (0 JS errors): single CTA, Gate validation/consent gating, EcoVadis Yes → new tab
-  to ecovadis.com + on-screen acknowledgement + `has_ecovadis=true`, EcoVadis No →
-  Door Selection + `has_ecovadis=false`, Door 1 completion → linked `submissions`
-  insert (`supplier_id` matches, `door_used=door_1_guided`), no GET to Supabase, no
-  horizontal overflow at 375px. Not yet deployed to Netlify.
+- **Database (live, `qdqvpctmotquybvtzwzs`):** RLS on `w4_suppliers` and
+  `w4_submissions` moved from anon-insert-only to **authenticated-insert-only** via
+  migration `w4_authenticated_insert_only` — the `anon` INSERT grant was revoked and
+  both INSERT policies scoped to the `authenticated` role (renamed
+  `authenticated insert w4_*`), `WITH CHECK (true)` kept. Verified: `anon` has neither
+  grant nor policy; `authenticated` has INSERT only; no SELECT/UPDATE/DELETE for any
+  role. `docs/supabase-setup.md` updated.
+- **Auth:** Supabase Auth magic link (email OTP), open signup, no roles. Enabled by
+  default on the project; SMTP (Resend) and the Auth redirect-URL allow-list are
+  builder dashboard tasks, not code. The app never queries `auth.users`.
+- **Frontend:** `src/lib/supabase.js` now persists the auth session
+  (`persistSession`/`autoRefreshToken`/`detectSessionInUrl`) and exposes
+  `sendMagicLink(email)` (`signInWithOtp`, `emailRedirectTo: window.location.origin`).
+  New views `EmailEntry` (validate + send link + inline retry) and `CheckInbox` (static,
+  no polling). `App.jsx` extends the view machine with `emailEntry`/`checkInbox`, reads
+  the session on load and via `onAuthStateChange`, and routes a verified session
+  straight to the Gate (covers the magic-link return and an already-verified reload).
+  The Gate's contact-email field is pre-filled from the verified session and read-only;
+  Landing's CTA now routes to Email Entry and its note copy reflects verification. The
+  two inserts and the browser-generated `supplier_id`/no-read-back design are unchanged.
+- **Verification:** `npm run build` passes. An 18-check Playwright walkthrough passes
+  with all Supabase traffic intercepted (0 app JS errors): Landing → Email Entry;
+  invalid email → inline error and no OTP sent; valid email → `signInWithOtp` (correct
+  email + `redirect_to` origin) → Check Your Inbox referencing the address; a seeded
+  verified session skips Email Entry → Gate with the email pre-filled and read-only and
+  uneditable; consent gates Continue; EcoVadis No → `w4_suppliers` insert (carrying the
+  verified email, `has_ecovadis=false`) → Door Selection; no GET/SELECT to either
+  w4 table. Not yet deployed to Netlify.
 
 ## Last session
-- Inspected the live Supabase project before any change: it is **empty** — no GHG
-  dashboard tables exist (contrary to spec v3.0 §4/§16). The only pre-existing
-  `public` object is an org guardrail event-trigger function `rls_auto_enable()`,
-  left untouched.
-- Created `suppliers` + `submissions` + anon insert-only RLS; verified insert-only;
-  wrote `docs/supabase-setup.md` documenting the true state.
-- Built the Supplier Gate, EcoVadis acknowledgement, and Supabase client; wired the
-  Landing single CTA, Gate routing, and `supplier_id` through to the submissions
-  insert; added GDPR consent. Made both doors' submit async with retry on insert
-  failure.
-- Verified end-to-end with a 25-check Playwright run (Supabase inserts intercepted,
-  since org egress blocks supabase.co from this sandbox).
+- Applied the `w4_authenticated_insert_only` migration and verified the new RLS state
+  via `pg_policies`/`role_table_grants` and a rolled-back role simulation.
+- Updated the Supabase client for magic-link sessions and added `sendMagicLink`.
+- Built the Email Entry and Check Your Inbox views; wired session detection and routing
+  in `App.jsx`; made the Gate email pre-filled/read-only; updated Landing CTA copy.
+- Installed the governed v3.1 `CLAUDE.md` and `docs/product-spec.md`; updated
+  `docs/supabase-setup.md` for the new auth + RLS.
+- Ran the 18-check intercepted Playwright walkthrough (real supabase.co egress is
+  blocked in the sandbox, so the true magic-link round trip is deferred to the deploy).
 
 ## Remaining work
-- [x] **Netlify env vars set.** Both `VITE_SUPABASE_URL` and
-      `VITE_SUPABASE_ANON_KEY` are now configured as Netlify dashboard environment
-      variables (builder confirmed). Nothing Supabase-related is committed to the
-      repo — `netlify.toml` no longer carries the URL.
-- [ ] **Deploy to Netlify** (push to main → auto-deploy).
-- [ ] **Confirm live inserts from the deployed site** (acceptance criterion 15) —
-      a real Gate submit creates a `suppliers` row, a completed door creates a linked
-      `submissions` row. This could not be exercised locally because the sandbox
-      egress policy blocks supabase.co; the DB-level insert-only behaviour and the
-      frontend wiring are both verified.
+- [ ] **Builder dashboard prerequisites (before/at deploy):** configure Supabase Auth
+      SMTP (Resend) and add the site origin(s) to the Auth redirect-URL allow-list —
+      the Netlify domain, and `http://localhost:5173` for local dev. Confirm the email
+      provider is enabled.
+- [ ] **Deploy to Netlify** (push to main → auto-deploy). Confirm `VITE_SUPABASE_URL`
+      and `VITE_SUPABASE_ANON_KEY` are still set in the Netlify dashboard — no new env
+      vars are needed for v3.1.
+- [ ] **Confirm the live magic-link round trip** on the deployed site (acceptance
+      criteria 2–8): send a link, open it (incl. from another device), land verified in
+      the Gate, submit → `w4_suppliers`/`w4_submissions` rows created under the
+      authenticated session; confirm the anon key alone can no longer insert. This could
+      not be exercised locally because the sandbox egress blocks supabase.co.
 - [ ] Record the Live URL above once deployed.
-- [ ] Confirm CTA copy "Begin Your Submission" with the builder (spec §15 open
-      question) — easy to change in `Landing.jsx`.
-- [ ] Confirm whether the two extra PDFs (Procurement Strategy, Supplier Engagement
-      Programme) should get their own resource links (carried over from v2.0).
-- [ ] Optional: run the Supabase QA skill to verify schema + RLS and that the
-      pre-existing guardrail function was left untouched.
-- [ ] Optional hardening: code-split SheetJS out of the main bundle (~737 KB).
+- [ ] Optional: run the Supabase QA skill to re-verify RLS + auth.
+- [ ] Optional hardening: code-split SheetJS out of the ~742 KB main bundle.
 
 ## Build decisions
-- Developed on branch `claude/replace-docs-files-17q5sd` (PR #1). The v3.0 spec,
-  CLAUDE.md, and PROGRESS.md were replaced first; this build follows on the same
-  branch/PR.
-- **Insert-only with no read-back:** the anon role cannot SELECT, so the browser
-  generates the supplier `id` (`crypto.randomUUID()`) and sends it in the Gate
-  insert, then reuses it as `submissions.supplier_id`. No `.select()` is ever
-  called. This is the clean way to satisfy "carry the supplier id forward" under an
-  insert-only policy.
-- RLS enforced at two levels: grants (revoke all, grant insert) **and** an INSERT-only
-  policy. `get_advisors` flags the `WITH CHECK (true)` policies as permissive — this
-  is expected and correct for a public, no-login form; the protection is the absence
-  of a SELECT path, which is verified.
-- `submissions.door_used` stored as `door_1_guided` / `door_2_upload`; FK to
-  `suppliers.id` with `ON DELETE CASCADE` so a manual GDPR deletion removes the
-  linked submission.
-- EcoVadis path opens a blank tab synchronously on click (within the user gesture),
-  then points it at ecovadis.com only after the insert succeeds — avoids popup
-  blocking without opening the tab before the record is saved. The acknowledgement
-  view also carries a visible EcoVadis link as a fallback.
-- Gate insert failure keeps the supplier on the Gate with an inline error and retry;
-  door submit insert failure keeps the answers in place and lets them retry — a
-  record is never lost, never routed onward without a save.
-- Env vars only via `.env` (gitignored) locally and Netlify env vars in prod;
-  `.env.example` committed with placeholders. `.gitignore` extended to `.env*`.
+- **Session drives the Gate, not a typed value.** The Gate's email comes from
+  `session.user.email` (read-only), not the address typed on Email Entry — so it is
+  correct even when the magic link is opened on a different device/browser. The typed
+  value is only used to personalise the Check Your Inbox screen.
+- **Route on session appearance, only from pre-Gate views.** `App.jsx` advances to the
+  Gate when a session is present and the current view is `landing`/`emailEntry`/
+  `checkInbox`. It never redirects away from the Gate/doors/confirm on later auth events
+  (e.g. token refresh), so an in-progress questionnaire is never interrupted. A
+  `viewRef` lets the one-time auth subscription read the latest view without
+  re-subscribing (StrictMode-safe with an `active` guard + unsubscribe).
+- **RLS: authenticated-insert-only, `WITH CHECK (true)`.** Per spec §6 the DB does not
+  enforce that `contact_email` matches the session email — the read-only Gate field is
+  the only enforcement. Protection remains the absence of any SELECT path.
+- **No new env vars.** Magic link uses the existing anon key; `emailRedirectTo` is the
+  runtime `window.location.origin`, so the same build works locally and on Netlify
+  provided the origin is in the Auth redirect allow-list.
+- Carried over from v3.0: browser-generated `supplier_id` + no read-back;
+  `door_used` stored as `door_1_guided`/`door_2_upload`; EcoVadis tab opened
+  synchronously then pointed at ecovadis.com only after a successful insert; insert
+  failure keeps the supplier in place with an inline retry, never routes onward without
+  a saved record; env vars only via Netlify / gitignored `.env*`.
 
 ## Known issues
-- **Spec vs reality:** product-spec v3.0 (§4, §16, criterion 16/17) assumes this
-  Supabase project already shares a schema with the GHG emissions dashboard. It does
-  not — the project was empty of application tables. The build documents the true
-  state in `docs/supabase-setup.md`; the spec text should be corrected on its next
-  revision.
+- **Local live-auth not exercisable here:** the sandbox egress policy blocks
+  supabase.co, so the real magic-link email + redirect and the live authenticated
+  inserts can only be confirmed on the Netlify deploy. Mitigated: the new RLS is
+  verified at the DB via MCP, and the full frontend flow is verified with intercepted
+  Supabase traffic (18/18 checks, seeded verified session).
 - **Pre-existing object:** `public.rls_auto_enable()` (event trigger `ensure_rls`)
-  auto-enables RLS on new `public` tables. Left untouched. The advisor flags it as
-  anon-executable SECURITY DEFINER; it is an event-trigger function and a direct RPC
-  call is a no-op. Not created or owned by this build.
-- **Local live-insert not exercisable here:** the sandbox egress policy blocks
-  supabase.co, so the real browser→Supabase insert can only be confirmed on the
-  Netlify deploy. Mitigated: DB-level anon insert-only verified via MCP, and the
-  full frontend flow verified with intercepted inserts.
-- SheetJS keeps the main bundle at ~737 KB (gzip ~230 KB). Acceptable; could
+  auto-enables RLS on new `public` tables. Left untouched; advisor flags it as
+  anon-executable SECURITY DEFINER but a direct RPC call is a no-op.
+- SheetJS keeps the main bundle at ~742 KB (gzip ~230 KB). Acceptable; could
   code-split. The npm `xlsx@0.18.5` audit advisory from v2.0 still stands.
-- Google Fonts load from CDN; falls back to Georgia/system fonts if blocked.
+- Google Fonts load from CDN; falls back to Georgia/system fonts if blocked (the two
+  benign `ERR_CONNECTION_RESET` console entries in the sandbox test run are this CDN).
 
 ## Notes for next session
 None.

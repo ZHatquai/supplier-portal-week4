@@ -15,8 +15,12 @@ it in the same save point as any table, policy, or config change.
 - **Region:** eu-west-1
 - **Postgres:** 17
 - **Plan:** Pro — always on
-- **Auth:** Not used. This tool is public (A1); the browser talks to Supabase with
-  the anon key only. No Supabase Auth, no Netlify Identity.
+- **Auth:** Supabase Auth — magic link (email OTP), open signup, no roles (v3.1, A2).
+  Every visitor verifies a real email via `signInWithOtp` before the Gate; the two
+  inserts below now run under the `authenticated` role. The verified email lives in
+  Supabase's own `auth.users` table (managed by Supabase — the app never queries it).
+  No Netlify Identity, ever. SMTP (Resend) and the Auth redirect-URL allow-list are
+  configured in the Supabase dashboard by the builder — not in code.
 - **Storage:** Not used. The Door 2 upload is parsed entirely in the browser; no
   file is ever written to Supabase Storage.
 
@@ -80,32 +84,38 @@ finished. `has_ecovadis = false` with a `w4_submissions` row → complete.
 
 ---
 
-## Row-Level Security — anon insert-only
+## Row-Level Security — authenticated insert-only (v3.1)
 
-Both tables are **insert-only for the `anon` (and `authenticated`) roles**, enforced
+Both tables are **insert-only for the `authenticated` role** — the anon key alone can
+no longer write. A verified magic-link session is required for either insert. Enforced
 at two levels:
 
-1. **Grants:** all privileges revoked from `anon`/`authenticated`, then only
-   `INSERT` granted back. No `SELECT`/`UPDATE`/`DELETE` grant exists.
-2. **RLS:** enabled on both tables, with a single `INSERT` policy each
-   (`WITH CHECK (true)`). With no SELECT/UPDATE/DELETE policy, those operations are
-   default-denied even if a grant were ever re-added.
+1. **Grants:** `INSERT` granted to `authenticated` only. The prior `anon` INSERT grant
+   was **revoked** in v3.1. No `SELECT`/`UPDATE`/`DELETE` grant exists for any role.
+2. **RLS:** enabled on both tables, with a single `INSERT` policy each, scoped to the
+   `authenticated` role (`WITH CHECK (true)`). With no SELECT/UPDATE/DELETE policy,
+   those operations are default-denied even if a grant were ever re-added.
 
 | Table | Policy | Command | Roles | Check |
 |-------|--------|---------|-------|-------|
-| `w4_suppliers` | `anon insert w4_suppliers` | INSERT | anon, authenticated | `true` |
-| `w4_submissions` | `anon insert w4_submissions` | INSERT | anon, authenticated | `true` |
+| `w4_suppliers` | `authenticated insert w4_suppliers` | INSERT | authenticated | `true` |
+| `w4_submissions` | `authenticated insert w4_submissions` | INSERT | authenticated | `true` |
 
-**Verified** (session 2) by simulating the `anon` role in a rolled-back transaction:
-insert into both tables succeeded; `select`, `update`, and `delete` each returned
-`permission denied for table …`. No test data persisted.
+**Verified** (session 4) after the migration: `anon` has neither an INSERT grant nor a
+policy on either table (insert rejected); `authenticated` has INSERT only; `select`,
+`update`, and `delete` remain denied for every role. Checked via `pg_policies` /
+`role_table_grants` and a rolled-back role simulation. No test data persisted.
+
+> **Confirmed decision (spec §6):** the database does **not** enforce that the inserted
+> `contact_email` matches the verified session's email. The only enforcement is the
+> read-only, pre-filled email field in the Gate UI. `WITH CHECK` therefore stays
+> `true`; do not add a database-level email-match check without asking first.
 
 > **Advisor note:** `get_advisors` reports `rls_policy_always_true` WARNs on both
-> INSERT policies. This is expected and accepted for this tool: there is no login
-> and no per-row ownership, so a public supplier form must accept any insert. The
-> protection that matters — no read-back through the anon key — comes from the
-> absence of a SELECT policy/grant, which is verified above. Do **not** "fix" these
-> by adding restrictive checks that would block legitimate Gate/questionnaire
+> INSERT policies. This is expected and accepted: there is no per-row ownership, so the
+> supplier form accepts any insert from a verified session. The protection that matters
+> — no read-back — comes from the absence of a SELECT policy/grant. Do **not** "fix"
+> these by adding restrictive checks that would block legitimate Gate/questionnaire
 > inserts.
 
 Two further advisor WARNs concern the pre-existing `rls_auto_enable()` SECURITY
@@ -117,11 +127,12 @@ DDL event-trigger context). It was not created by this build and is left untouch
 
 ## How the frontend inserts (insert-only, no read-back)
 
-Because the anon role cannot `SELECT`, the app never reads a row back. Instead the
+There is no `SELECT` policy for any role, so the app never reads a row back. Instead the
 browser **generates the supplier `id` client-side** (`crypto.randomUUID()`) and
 sends it in the Gate insert, then carries that same id through Door Selection into
 whichever door is used, so the `w4_submissions` insert links via `supplier_id` — with
-no SELECT needed anywhere.
+no SELECT needed anywhere. As of v3.1 both inserts run under the verified magic-link
+session (the `authenticated` role); the anon key alone can no longer write.
 
 - Gate → `insert into w4_suppliers { id, company_name, contact_name, contact_email, has_ecovadis }`
 - Door completion → `insert into w4_submissions { supplier_id: <that id>, door_used, answers }`
@@ -142,12 +153,16 @@ dashboard environment variables** — never committed to the repo:
 | `VITE_SUPABASE_URL` | `https://qdqvpctmotquybvtzwzs.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | anon/public key from Supabase → Project Settings → API |
 
-The anon key is public by design (RLS restricts it to inserts) but is still kept out
-of every committed file, as a Netlify env var only. The service role key is never
-used by the frontend and never written to any project file; it is used only
-transiently by the Supabase MCP during schema setup. If both env vars are ever
-absent from a build, `supabaseReady` is false: the app renders normally but Gate and
-questionnaire inserts fail with an inline retry message and no row is written.
+The anon key is public by design and is the only Supabase credential the frontend
+needs — it authenticates the client, and the magic-link session then supplies the
+`authenticated` role RLS now requires for inserts. It is still kept out of every
+committed file, as a Netlify env var only. The client is configured with
+`persistSession`/`autoRefreshToken`/`detectSessionInUrl` enabled so the verified
+session survives the email redirect and reloads. The service role key is never used by
+the frontend and never written to any project file; it is used only transiently by the
+Supabase MCP during schema/auth setup. If both env vars are ever absent from a build,
+`supabaseReady` is false: the app renders normally but the magic-link send and both
+inserts fail with an inline retry message and no row is written.
 
 ---
 
@@ -157,10 +172,13 @@ questionnaire inserts fail with an inline retry message and no row is written.
 |------|-------------|
 | `create_suppliers_and_submissions_insert_only` | (week-3 build) Created `suppliers` and `submissions`, the FK + check constraint + index, revoked all and granted insert-only to anon/authenticated, enabled RLS, and added the two INSERT policies. |
 | `create_w4_suppliers_and_submissions_insert_only` | (this build) Created `w4_suppliers` and `w4_submissions`, the FK + check constraint + index, revoked all and granted insert-only to anon/authenticated, enabled RLS, and added the two INSERT policies. Week 3's tables untouched. |
+| `w4_authenticated_insert_only` | (v3.1) Revoked the `anon` INSERT grant on both `w4_` tables, scoped the two INSERT policies to the `authenticated` role only, and renamed them `authenticated insert w4_*`. Moves the tool from anon-insert-only to authenticated-insert-only for the magic-link flow. Week 3's tables untouched. |
 
 ## Manual deletion (GDPR)
 
 Deletion requests go to info@thecorporate.com and are handled by The Corporate's team
 directly in the Supabase dashboard: locate the record by company name and/or contact
 email, delete the `w4_suppliers` row — the linked `w4_submissions` row is removed via
-`ON DELETE CASCADE`. No in-app deletion flow exists.
+`ON DELETE CASCADE` — **and separately delete the matching `auth.users` entry**
+(Authentication → Users), since the verified email is also held there as of v3.1. No
+in-app deletion flow exists.
