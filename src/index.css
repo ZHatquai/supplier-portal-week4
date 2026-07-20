@@ -1015,6 +1015,17 @@ body {
   border-left: 2px solid var(--tc-ink);
 }
 
+/* Read-only / locked field — pre-filled contact email at the Gate (v3.1) */
+.field-control.locked { background: var(--tc-chalk); }
+.field-control.locked .field-input { color: var(--tc-stone); cursor: default; }
+.field-hint {
+  font-family: var(--tc-font-body);
+  font-size: 11px;
+  font-weight: 300;
+  color: var(--tc-stone);
+  margin-top: 6px;
+}
+
 /* ── Supplier Gate (v3.0) ────────────────────────────────────────────────
    EcoVadis Yes/No selector + GDPR consent. Brand-only: square corners, no
    shadows, Ink/Stone borders, no red — matches the Door 1 wizard field style. */

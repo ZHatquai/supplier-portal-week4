@@ -10,15 +10,18 @@ export const CONSENT_STATEMENT =
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// Supplier Gate (v3.0) — mandatory identification before either route. Captures
-// company name, contact name, contact email, and whether the supplier holds an
-// EcoVadis scorecard, plus GDPR consent. On Continue it inserts one `suppliers`
-// row (anon, insert-only) and routes: Yes → EcoVadis + on-screen acknowledgement;
-// No → Door Selection. A failed insert never routes onward — inline error + retry.
-export default function SupplierGate({ onContinue, onEcovadis, onBack }) {
+// Supplier Gate (v3.1) — mandatory identification before either route. Captures
+// company name, contact name, and whether the supplier holds an EcoVadis scorecard,
+// plus GDPR consent. The contact email is not typed here: it is pre-filled from the
+// verified magic-link session and shown read-only. On Continue it inserts one
+// `w4_suppliers` row (now under the authenticated session) and routes: Yes → EcoVadis
+// + on-screen acknowledgement; No → Door Selection. A failed insert never routes
+// onward — inline error + retry.
+export default function SupplierGate({ email = '', onContinue, onEcovadis, onBack }) {
   const [companyName, setCompanyName] = useState('')
   const [contactName, setContactName] = useState('')
-  const [contactEmail, setContactEmail] = useState('')
+  // Locked to the verified address — the supplier cannot retype it (v3.1).
+  const contactEmail = email
   const [choice, setChoice] = useState(null) // null | 'yes' | 'no'
   const [consent, setConsent] = useState(false)
 
@@ -143,26 +146,25 @@ export default function SupplierGate({ onContinue, onEcovadis, onBack }) {
           )}
         </div>
 
-        {/* Contact email */}
+        {/* Contact email — pre-filled from the verified session, read-only (v3.1) */}
         <div className="field">
           <label className="field-label" htmlFor="gate-email">
             Contact person’s email <span className="field-required">· Required</span>
           </label>
-          <div className={'field-control' + (err('contactEmail') ? ' invalid' : '')}>
+          <div className="field-control locked">
             <input
               id="gate-email"
               className="field-input"
               type="email"
               value={contactEmail}
-              onChange={(e) => setContactEmail(e.target.value)}
-              placeholder="name@company.com"
-              aria-invalid={!!err('contactEmail')}
-              aria-describedby={err('contactEmail') ? 'gate-email-error' : undefined}
+              readOnly
+              aria-readonly="true"
+              aria-describedby="gate-email-hint"
             />
           </div>
-          {err('contactEmail') && (
-            <p className="field-error" id="gate-email-error">{err('contactEmail')}</p>
-          )}
+          <p className="field-hint" id="gate-email-hint">
+            Pre-filled from the email you signed in with. It cannot be changed here.
+          </p>
         </div>
 
         {/* EcoVadis Yes/No */}

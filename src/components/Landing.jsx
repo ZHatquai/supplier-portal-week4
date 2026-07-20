@@ -155,13 +155,13 @@ export default function Landing({ onBegin, onHome }) {
             </div>
           </div>
 
-          {/* Single CTA into the Supplier Gate */}
+          {/* Single CTA — routes to email verification, then the Supplier Gate */}
           <div className="landing-cta">
             <button type="button" className="tc-btn-primary" onClick={onBegin}>
               Begin Your Submission
             </button>
             <p className="landing-cta-note">
-              Takes under a minute to start. No login required.
+              Takes under a minute to start. We email you a one-time link to verify — no account or password.
             </p>
           </div>
         </div>
